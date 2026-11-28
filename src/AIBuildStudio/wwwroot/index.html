@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIBuild Studio</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand"><img src="icon.png" alt=""><span>AIBuild <b>Studio</b></span></div>
+    <div class="group">
+      <button class="tb" data-act="new" title="New structure (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><span>New</span></button>
+      <button class="tb" data-act="open" title="Open a saved structure (Ctrl+O)"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Open</span></button>
+      <button class="tb" data-act="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h12l2 2v16H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></svg><span>Save</span></button>
+    </div>
+    <div class="group">
+      <button class="tb icon" data-act="undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/></svg></button>
+      <button class="tb icon" data-act="redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h4"/></svg></button>
+    </div>
+    <div class="group tools" id="tools">
+      <button class="tb tool" data-tool="build" title="Build (B): click to place, drag to fill an area"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>Build</span></button>
+      <button class="tb tool" data-tool="erase" title="Erase (X): click to remove, drag to clear an area"><svg viewBox="0 0 24 24"><path d="m7 21-4-4L14 6l7 7-8 8z"/><path d="M10 10l7 7"/><path d="M7 21h14"/></svg><span>Erase</span></button>
+      <button class="tb tool" data-tool="paint" title="Paint (G): turn blocks into the chosen block"><svg viewBox="0 0 24 24"><path d="M4 20c4 0 5-3 5-5l-3-3c-2 0-5 1-5 5"/><path d="m9 15 11-11"/><path d="m13 11 2 2"/></svg><span>Paint</span></button>
+      <button class="tb tool" data-tool="select" title="Select (V): drag a box, then copy, move, fill or turn it"><svg viewBox="0 0 24 24"><path d="M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4"/></svg><span>Select</span></button>
+      <button class="tb tool" data-tool="pick" title="Pick (I): take a block from the build (also middle click)"><svg viewBox="0 0 24 24"><path d="m14 4 6 6-9 9H5v-6z"/><path d="m12 6 6 6"/></svg><span>Pick</span></button>
+    </div>
+    <div class="group">
+      <button class="tb icon" data-act="rotate" title="Turn the block or the paste (R)"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+      <button class="tb icon" data-act="flip" title="Upside down / other half (F)"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="m8 7 4-4 4 4"/><path d="m8 17 4 4 4-4"/></svg></button>
+    </div>
+    <div class="spacer"></div>
+    <button class="game-pill" id="gamePill" title="The game, through the AIBuild mod's MCP port">
+      <i class="dot"></i><span id="gamePillText">Looking for the game…</span>
+    </button>
+    <button class="tb icon" data-act="settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button class="tb icon" data-act="help" title="Controls (H)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5v.01"/></svg></button>
+    <button class="create-btn" data-act="create" title="Build it in the game where you stand (Ctrl+Enter)">
+      <svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/></svg><span>Create</span>
+    </button>
+  </header>
+
+  <aside class="left panel">
+    <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="search" type="search" placeholder="Search blocks  ( / )" autocomplete="off" spellcheck="false"></div>
+    <div class="cats" id="cats"></div>
+    <div class="blocks" id="blocks"></div>
+    <div class="state" id="statePanel"></div>
+  </aside>
+
+  <main class="viewport" id="viewport">
+    <canvas id="view"></canvas>
+    <div class="overlay-label" id="dragLabel"></div>
+    <div class="compass" id="compass"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30"/><g id="compassRose"><path class="n" d="M32 6 37 32H27z"/><path d="M32 58 37 32H27z"/><text x="32" y="17" text-anchor="middle">N</text></g></svg></div>
+    <div class="hint" id="hint"></div>
+    <div class="hotbar" id="hotbar"></div>
+    <div class="paste-bar" id="pasteBar" hidden>
+      <span id="pasteText">Paste: click to place</span>
+      <button data-act="pasteRotate" title="Turn (R)">Turn</button>
+      <button data-act="pasteMirror" title="Mirror (M)">Mirror</button>
+      <button data-act="pasteDone" title="Esc">Done</button>
+    </div>
+  </main>
+
+  <aside class="right panel" id="inspector"></aside>
+
+  <footer class="statusbar">
+    <span id="sbCursor"></span>
+    <span class="sep"></span>
+    <span id="sbCount">0 blocks</span>
+    <span id="sbSize"></span>
+    <span class="spacer"></span>
+    <span id="sbAssets"></span>
+  </footer>
+</div>
+
+<div class="loading" id="loading">
+  <div class="loading-card">
+    <img src="icon.png" alt="">
+    <h1>AIBuild <b>Studio</b></h1>
+    <p id="loadingText">Starting…</p>
+    <div class="bar"><i id="loadingBar"></i></div>
+    <div class="loading-actions" id="loadingActions" hidden>
+      <button data-act="settings">Choose the Minecraft jar</button>
+      <button data-act="retry">Try again</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-host" id="modalHost"></div>
+<div class="toasts" id="toasts"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
