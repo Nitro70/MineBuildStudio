@@ -1,13 +1,13 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace AIBuildStudio;
+namespace MineBuildStudio;
 
-/// <summary>Saved structures: one <c>NAME.aibs.json</c> per structure plus a <c>NAME.aibs.png</c> picture.</summary>
+/// <summary>Saved structures: one <c>NAME.mbs.json</c> per structure plus a <c>NAME.mbs.png</c> picture.</summary>
 public sealed class Library
 {
-    public const string Ext = ".aibs.json";
-    public const string PicExt = ".aibs.png";
+    public const string Ext = ".mbs.json";
+    public const string PicExt = ".mbs.png";
 
     public string Dir => AppPaths.LibraryDir;
 

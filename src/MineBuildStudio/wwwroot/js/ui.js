@@ -3,12 +3,13 @@
 import { CATEGORIES } from './registry.js';
 import { api, parseStatus, planBuild, turnsFor } from './create.js';
 import { SHAPES, shapeCells } from './shapes.js';
+import { FORMATS, collect, previewPixels } from './export.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('aibs.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('aibs.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
+  get(k, d) { try { const v = localStorage.getItem('mbs.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('mbs.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
 };
 const PRETTY = s => s.replace(/_/g, ' ');
 
@@ -85,6 +86,8 @@ export class UI {
       case 'open': return this.openDialog();
       case 'save': return this.save(false);
       case 'saveAs': return this.save(true);
+      case 'export': return this.exportDialog('all');
+      case 'exportSel': return this.exportDialog('selection');
       case 'undo': return ed.undo();
       case 'redo': return ed.redo();
       case 'rotate': return ed.rotate(1);
@@ -122,12 +125,17 @@ export class UI {
       if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(e.shiftKey); return; }
       if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); this.openDialog(); return; }
       if (ctrl && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newStructure(); return; }
+      if (ctrl && e.key.toLowerCase() === 'e') { e.preventDefault(); this.exportDialog(this.editor.selection ? 'selection' : 'all'); return; }
       if (ctrl && e.key === 'Enter') { e.preventDefault(); this.create(); return; }
       if (!ctrl && (e.key === 'h' || e.key === 'H' || e.key === 'F1')) { e.preventDefault(); this.helpDialog(); return; }
       if (this.editor.keyDown(e)) e.preventDefault();
     });
     document.addEventListener('keyup', e => this.editor.keyUp(e));
-    window.addEventListener('blur', () => { this.editor.view.keys.clear(); this.editor.spaceDown = false; });
+    window.addEventListener('blur', () => {
+      const ed = this.editor;
+      ed.view.keys.clear(); ed.spaceDown = false; ed.cursorAnchor = null;
+      if (ed.shiftHeld || ed.ctrlHeld) ed.modifiers({ shiftKey: false, ctrlKey: false, metaKey: false });
+    });
   }
 
   renderHint() {
@@ -138,7 +146,7 @@ export class UI {
     else if (ed.tool === 'build') h = '<kbd>Click</kbd> place, <kbd>Drag</kbd> fill an area (<kbd>↑</kbd><kbd>↓</kbd> or wheel for height), <kbd>Right click</kbd> remove, <kbd>R</kbd> turn, <kbd>F</kbd> flip. <kbd>Space</kbd>+<kbd>arrows</kbd> draw.';
     else if (ed.tool === 'erase') h = '<kbd>Click</kbd> remove a block, <kbd>Drag</kbd> clear an area (<kbd>↑</kbd><kbd>↓</kbd> for depth).';
     else if (ed.tool === 'paint') h = '<kbd>Click</kbd> or <kbd>Drag</kbd> to turn blocks into the chosen block, keeping their direction.';
-    else if (ed.tool === 'select') h = '<kbd>Drag</kbd> a box (<kbd>↑</kbd><kbd>↓</kbd> for height), or <kbd>Shift</kbd>+<kbd>arrows</kbd>. <kbd>Ctrl+C</kbd> copy, <kbd>Ctrl+V</kbd> paste, <kbd>Ctrl</kbd>+<kbd>arrows</kbd> move, <kbd>Del</kbd> delete.';
+    else if (ed.tool === 'select') h = '<kbd>Drag</kbd> a box (<kbd>↑</kbd><kbd>↓</kbd> for height). <kbd>Ctrl</kbd>+click adds, <kbd>Shift</kbd>+click selects everything in between. <kbd>Ctrl+C</kbd> copy, <kbd>Ctrl+V</kbd> paste, <kbd>Ctrl</kbd>+<kbd>arrows</kbd> move, <kbd>Del</kbd> delete.';
     else h = '<kbd>Click</kbd> a block to build with it (middle click works with any tool).';
     $('#hint').innerHTML = h + '  <kbd>H</kbd> all controls';
   }
@@ -356,11 +364,12 @@ export class UI {
     const s = ed.selection;
     if (s) {
       const size = [s.max[0] - s.min[0] + 1, s.max[1] - s.min[1] + 1, s.max[2] - s.min[2] + 1];
+      const cellsCovered = ed.selectionVolume();
       const inSel = new Map();
-      if (size[0] * size[1] * size[2] <= 300000) for (const [, , , sid] of ed.selectionCells()) { const info = ed.states.info(sid); const e = inSel.get(info.id) || { n: 0, name: info.block.name }; e.n++; inSel.set(info.id, e); }
+      if (cellsCovered <= 300000) for (const [, , , sid] of ed.selectionCells()) { const info = ed.states.info(sid); const e = inSel.get(info.id) || { n: 0, name: info.block.name }; e.n++; inSel.set(info.id, e); }
       const options = [...inSel.entries()].sort((a, b) => b[1].n - a[1].n).map(([id, e]) => `<option value="${esc(id)}">${esc(e.name)} (${e.n})</option>`).join('');
       parts.push(sec('selection', 'Selection', `
-        <p>${size[0]} × ${size[1]} × ${size[2]}  ·  ${(size[0] * size[1] * size[2]).toLocaleString()} cells</p>
+        <p>${s.boxes.length > 1 ? `${s.boxes.length} boxes, within ` : ''}${size[0]} × ${size[1]} × ${size[2]}  ·  ${cellsCovered.toLocaleString()} cells</p>
         <div class="grid3">
           <button class="btn" data-sel="fill" title="Fill with the chosen block (Enter)">Fill</button>
           <button class="btn" data-sel="hollow" title="Shell only, inside cleared">Hollow</button>
@@ -373,8 +382,8 @@ export class UI {
           <button class="btn" data-sel="mirrorZ" title="Swap north and south">Mirror ↕</button>
         </div>
         ${options ? `<div class="row"><select class="input" id="replaceFrom">${options}</select><button class="btn" data-sel="replace" style="flex:0 0 auto" title="Turn these into the chosen block">Replace</button></div>` : ''}
-        <div class="row"><button class="btn" data-sel="clear">Deselect</button></div>
-        <p style="margin-top:8px;font-size:11.5px;color:var(--faint)">Move it with Ctrl + arrows, Ctrl + PgUp / PgDn.</p>`));
+        <div class="row"><button class="btn" data-act="exportSel" title="Save the selected blocks as a schematic">Export…</button><button class="btn" data-sel="clear">Deselect</button></div>
+        <p style="margin-top:8px;font-size:11.5px;color:var(--faint)">Like a file list: Ctrl + click or drag adds a box, Shift + click selects everything from the last block you clicked to this one. Move it all with Ctrl + arrows, Ctrl + PgUp / PgDn.</p>`));
     }
 
     if (ed.tool === 'build' || ed.tool === 'paint') {
@@ -407,6 +416,7 @@ export class UI {
       <div class="field"><label>Name</label><input class="input" id="structName" value="${esc(this.app.name)}" spellcheck="false"></div>
       <p style="margin:8px 0 0" id="structCount"></p>
       <div class="row"><button class="btn" data-act="save">Save</button><button class="btn" data-act="saveAs">Save as…</button><button class="btn" data-act="open">Open…</button></div>
+      <div class="row"><button class="btn" data-act="export" title="WorldEdit .schem, Litematica .litematic or a structure .nbt (Ctrl+E)">Export schematic…</button></div>
       <div class="row"><button class="btn" data-marker="move">Set where you stand</button><button class="btn" data-marker="reset" style="flex:0 0 auto">Reset</button></div>
       <p style="margin-top:8px;font-size:11.5px;color:var(--faint)">The blue figure is you in the game. The arrow is the way you face when Create turns the build towards you.</p>`, true));
 
@@ -622,7 +632,7 @@ export class UI {
       this.result = null;
       this.renderGameSection();
       this.renderGame();
-      const name = 'AIBuild Studio: ' + (this.app.name || 'structure');
+      const name = 'MineBuild Studio: ' + (this.app.name || 'structure');
       for (const blocks of plan.parts) {
         if (this.stopRequested) { stopped = true; break; }
         const body = { name: total > 1 ? `${name} (${done + 1}/${total})` : name, origin: { x: anchor[0], y: anchor[1], z: anchor[2] }, blocks };
@@ -809,7 +819,7 @@ export class UI {
         <div class="field"><label>Minecraft jar</label><select class="input" id="sJar">${jarOptions}</select></div>
         <div class="field"><label>Or a path</label><input class="input" id="sJarPath" placeholder="C:\\...\\versions\\26.3\\26.3.jar" spellcheck="false"></div>
         <p style="font-size:12px;color:var(--faint);margin:8px 0 0">Now using ${esc(a.version || '?')} (${esc(a.state)})${a.error ? ': ' + esc(a.error) : ''}.<br>Read from your own game; nothing from Minecraft is shipped with the app. Changing it reloads the page.</p>
-        <p style="font-size:12px;color:var(--faint);margin:14px 0 0">AIBuild Studio ${esc(info.version)} · saved structures: ${esc(info.libraryDir)}</p>
+        <p style="font-size:12px;color:var(--faint);margin:14px 0 0">MineBuild Studio ${esc(info.version)} · saved structures: ${esc(info.libraryDir)}</p>
       </div>
       <footer><button class="btn" data-close>Cancel</button><button class="btn primary" id="sSave">Save</button></footer>`);
     $('#sSave', m).onclick = async () => {
@@ -836,6 +846,84 @@ export class UI {
     };
   }
 
+  /** Save the structure or the selection as a WorldEdit, Litematica or structure-block file. */
+  async exportDialog(which = 'all') {
+    const ed = this.editor, app = this.app;
+    if (!app.world.count) { this.toast('Nothing to export yet.'); return; }
+    const selCount = ed.selection ? ed.selectionCells().length : 0;
+    const st = {
+      which: which === 'selection' && selCount ? 'selection' : 'all',
+      fmt: FORMATS[store.get('exportFormat')] ? store.get('exportFormat') : 'schem',
+      name: app.name && app.name !== 'Untitled' ? app.name : '',
+    };
+    const dims = (min, max) => [max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1];
+    const m = this.modal('');
+    const go = async () => {
+      const btn = $('#xGo', m);
+      if (!btn || btn.disabled) return;
+      btn.disabled = true; btn.textContent = 'Exporting…';
+      store.set('exportFormat', st.fmt);
+      try {
+        const data = collect(ed, st.which);
+        const body = {
+          format: st.fmt, name: st.name.trim() || 'Untitled', author: this.game.status?.player || '',
+          size: data.size, offset: data.offset, palette: data.palette, cells: data.cells,
+        };
+        if (st.fmt === 'litematic') { try { body.preview = previewPixels(app.view, data.min, data.max); } catch (e) { console.warn('preview', e); } }
+        const r = await api('/api/export', body);
+        if (r.cancelled) { btn.disabled = false; btn.textContent = 'Export…'; return; }
+        const file = r.path.split(/[\\/]/).pop();
+        done(r, file);
+        this.toast(`Exported ${data.count.toLocaleString()} blocks to ${file}`, 'good');
+      } catch (e) {
+        this.toast(e.message, 'bad');
+        btn.disabled = false; btn.textContent = 'Export…';
+      }
+    };
+    const form = () => {
+      const b = st.which === 'selection' ? ed.selection : app.world.bounds();
+      const d = dims(b.min, b.max);
+      const count = st.which === 'selection' ? selCount : app.world.count;
+      const boxes = st.which === 'selection' && ed.selection.boxes.length > 1 ? ` in ${ed.selection.boxes.length} boxes` : '';
+      const big = st.fmt === 'nbt' && d.some(v => v > 48);
+      m.innerHTML = `<header>Export schematic<span class="spacer"></span><button class="x" data-close>✕</button></header>
+        <div class="body">
+          <div class="field"><label>Export</label><div class="radio">
+            <button data-what="all" class="${st.which === 'all' ? 'on' : ''}">Whole structure</button>
+            <button data-what="selection" class="${st.which === 'selection' ? 'on' : ''}" ${selCount ? '' : 'disabled title="Select something first"'}>Selection</button></div></div>
+          <p class="xinfo">${count.toLocaleString()} blocks${boxes}, within ${d.join(' × ')}</p>
+          <div class="fmts">${Object.entries(FORMATS).map(([id, f]) => `<button class="fmt ${id === st.fmt ? 'on' : ''}" data-fmt="${id}"><i></i>
+            <span><b>${f.title}</b> <code>${f.ext}</code><small>${f.tools}</small></span></button>`).join('')}</div>
+          <div class="field" style="margin-top:14px"><label>Name</label><input class="input" id="xName" value="${esc(st.name)}" placeholder="Untitled" spellcheck="false"></div>
+          ${big ? '<p class="xnote">Bigger than 48 × 48 × 48: a structure block cannot load it, but <code>/place template</code> can.</p>' : ''}
+        </div>
+        <footer><button class="btn" data-close>Cancel</button><button class="btn primary" id="xGo">Export…</button></footer>`;
+      const name = $('#xName', m);
+      name.oninput = () => { st.name = name.value; };
+      name.onkeydown = e => { if (e.key === 'Enter') go(); };
+      $('#xGo', m).onclick = go;
+      setTimeout(() => $('#xGo', m)?.focus(), 30);
+    };
+    const done = (r, file) => {
+      m.innerHTML = `<header>Exported<span class="spacer"></span><button class="x" data-close>✕</button></header>
+        <div class="body">
+          <div class="xdone"><svg viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg><div><b>${esc(file)}</b><span>${esc(r.path)}</span></div></div>
+          <p class="xhow">${FORMATS[st.fmt].how(esc(file))}</p>
+        </div>
+        <footer><button class="btn" data-x="reveal">Show in folder</button><span class="spacer"></span><button class="btn" data-x="again">Export another</button><button class="btn primary" data-close>Done</button></footer>`;
+    };
+    m.onclick = e => {
+      const w = e.target.closest('[data-what]');
+      if (w && !w.disabled) { st.which = w.dataset.what; form(); return; }
+      const f = e.target.closest('[data-fmt]');
+      if (f) { st.fmt = f.dataset.fmt; form(); return; }
+      const x = e.target.closest('[data-x]');
+      if (x && x.dataset.x === 'reveal') api('/api/export/reveal', {}).catch(err => this.toast(err.message, 'bad'));
+      if (x && x.dataset.x === 'again') form();
+    };
+    form();
+  }
+
   helpDialog() {
     const row = (k, d) => `<div><span>${d}</span><span>${k}</span></div>`;
     this.modal(`<header>Controls<span class="spacer"></span><button class="x" data-close>✕</button></header>
@@ -854,6 +942,9 @@ export class UI {
         ${row('Hold <kbd>Space</kbd> + arrows', 'Lay blocks as you move')}${row('Hold <kbd>Shift</kbd> + arrows', 'Stretch a box')}
         ${row('<kbd>Enter</kbd>', 'Fill the box / place at the cursor')}${row('<kbd>Del</kbd>', 'Clear the box / the cursor block')}
         <h4>Selection</h4>
+        ${row('<kbd>Ctrl</kbd> + drag or click (Select)', 'Add another box to the selection')}
+        ${row('<kbd>Shift</kbd> + click (Select)', 'Select everything from the last block clicked to this one')}
+        ${row('<kbd>Ctrl</kbd>+<kbd>Shift</kbd> + click (Select)', 'Add that range as another box')}
         ${row('<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd>', 'Copy, cut, paste (click to place copies)')}${row('<kbd>Ctrl</kbd>+<kbd>A</kbd>', 'Select everything')}
         ${row('<kbd>Ctrl</kbd>+<kbd>arrows</kbd>, <kbd>PgUp</kbd>, <kbd>PgDn</kbd>', 'Move the selected blocks')}${row('<kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Esc</kbd>', 'Deselect')}
         ${row('<kbd>R</kbd> / <kbd>M</kbd> while pasting', 'Turn / mirror the paste')}
@@ -861,6 +952,7 @@ export class UI {
         ${row('<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>Q</kbd> <kbd>E</kbd>', 'Fly the camera')}${row('<kbd>Home</kbd>', 'Frame the structure')}
         ${row('<kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd>', 'Cut layers away / back / off')}${row('<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd>', 'Undo / redo')}
         ${row('<kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>O</kbd> / <kbd>N</kbd>', 'Save, open, new')}${row('<kbd>Ctrl</kbd>+<kbd>Enter</kbd>', 'Create in game')}
+        ${row('<kbd>Ctrl</kbd>+<kbd>E</kbd>', 'Export a schematic (the selection, if there is one)')}
       </div>
       <p style="color:var(--faint);font-size:12px;margin:16px 0 0">Create sends the structure through the AIBuild mod's MCP port. The blue figure is where you stand in the game; with "Turn it to face my direction" on, its arrow becomes the way you look.</p></div>`, { wide: true });
   }

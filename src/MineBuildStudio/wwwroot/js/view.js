@@ -47,7 +47,7 @@ export class View {
         this.step(dt);
         if (this.needsRender) { this.needsRender = false; this.renderer.render(this.scene, this.camera); this.afterRender && this.afterRender(); }
       } catch (e) {
-        if (!this.loopError) { this.loopError = true; console.error(e); (window.__aibsErrors || []).push('frame: ' + (e && e.message)); }
+        if (!this.loopError) { this.loopError = true; console.error(e); (window.__mbsErrors || []).push('frame: ' + (e && e.message)); }
       }
     };
     requestAnimationFrame(loop);
@@ -190,7 +190,7 @@ export class View {
   setMarker(p) { this.marker.position.set(p[0], p[1], p[2]); this.needsRender = true; }
 
   makeOverlays() {
-    const box = (color, opacity, fillOpacity) => {
+    const box = this.makeBox = (color, opacity, fillOpacity) => {
       const g = new THREE.Group();
       const geo = new THREE.BoxGeometry(1, 1, 1);
       geo.translate(0.5, 0.5, 0.5);
@@ -205,7 +205,7 @@ export class View {
     };
     this.hoverBox = box(0xffffff, 0.9, 0.0);
     this.dragBox = box(ACCENT, 1, 0.14);
-    this.selBox = box(0x46e3d1, 1, 0.07);
+    this.selBoxes = []; // one outline per box in the selection
     this.cursorBox = box(0xffd24a, 1, 0.1);
     this.ghost = new THREE.Group();
     this.ghost.renderOrder = 7;
@@ -219,6 +219,13 @@ export class View {
     box.scale.set(max[0] - min[0] + 1 + 2 * s, max[1] - min[1] + 1 + 2 * s, max[2] - min[2] + 1 + 2 * s);
     if (color !== undefined) for (const c of box.children) c.material.color.setHex(color);
     box.visible = true;
+    this.needsRender = true;
+  }
+
+  /** Show a list of {min, max} boxes, growing the pool of outlines as needed. */
+  showBoxes(pool, boxes) {
+    while (pool.length < boxes.length) pool.push(this.makeBox(0x46e3d1, 1, 0.07));
+    pool.forEach((b, i) => this.showBox(b, boxes[i]?.min ?? null, boxes[i]?.max));
     this.needsRender = true;
   }
 
@@ -290,6 +297,14 @@ export class View {
 
   /** A picture of the structure from a three-quarter view, as a PNG data URL. */
   snapshot(min, max, w = 640, h = 400) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').putImageData(this.snapshotImage(min, max, w, h), 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+
+  /** A picture of the blocks between min and max, from above at an angle, on a clear background. */
+  snapshotImage(min, max, w, h) {
     const cam = new THREE.PerspectiveCamera(36, w / h, 0.1, 5000);
     const c = new THREE.Vector3((min[0] + max[0] + 1) / 2, (min[1] + max[1] + 1) / 2, (min[2] + max[2] + 1) / 2);
     const size = new THREE.Vector3(max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1);
@@ -298,7 +313,7 @@ export class View {
     const dir = new THREE.Vector3(0.9, 0.75, 1).normalize();
     cam.position.copy(c).addScaledVector(dir, dist);
     cam.lookAt(c);
-    const hidden = [this.grid, this.marker, this.hoverBox, this.dragBox, this.selBox, this.cursorBox, this.ghost].filter(o => o.visible);
+    const hidden = [this.grid, this.marker, this.hoverBox, this.dragBox, ...this.selBoxes, this.cursorBox, this.ghost].filter(o => o.visible);
     hidden.forEach(o => (o.visible = false));
     const fog = this.scene.fog;
     this.scene.fog = null;
@@ -315,12 +330,8 @@ export class View {
     this.scene.fog = fog;
     hidden.forEach(o => (o.visible = true));
     this.needsRender = true;
-    const canvas = document.createElement('canvas');
-    canvas.width = w; canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    const img = ctx.createImageData(w, h);
+    const img = new ImageData(w, h);
     for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
-    ctx.putImageData(img, 0, 0);
-    return canvas.toDataURL('image/png');
+    return img;
   }
 }

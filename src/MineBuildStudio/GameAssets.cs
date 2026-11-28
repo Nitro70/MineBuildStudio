@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace AIBuildStudio;
+namespace MineBuildStudio;
 
 /// <summary>
 /// Reads block models, block states, textures, names and tags out of the user's own Minecraft client
@@ -148,6 +148,34 @@ public sealed class GameAssets
             return ReadVersion(zip);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException) { return null; }
+    }
+
+    string? _dataVersionJar;
+    int? _dataVersion;
+
+    /// <summary>
+    /// The jar's world data version ("world_version" in version.json, 5023 for 26.3), which schematic
+    /// files carry so the game and the mods know which Minecraft wrote them.
+    /// </summary>
+    public int? DataVersion()
+    {
+        var jar = JarPath;
+        if (jar == null) return null;
+        if (_dataVersionJar == jar) return _dataVersion;
+        int? v = null;
+        try
+        {
+            using var zip = ZipFile.OpenRead(jar);
+            if (zip.GetEntry("version.json") is { } e)
+            {
+                using var s = e.Open();
+                using var doc = JsonDocument.Parse(s, ParseOptions);
+                if (doc.RootElement.TryGetProperty("world_version", out var w) && w.TryGetInt32(out int n)) v = n;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException) { }
+        (_dataVersionJar, _dataVersion) = (jar, v);
+        return v;
     }
 
     static string? ReadVersion(ZipArchive zip)

@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace AIBuildStudio;
+namespace MineBuildStudio;
 
 /// <summary>
 /// Calls tools on the AIBuild mod's MCP server (JSON-RPC over HTTP). The mod's server is stateless and

@@ -10,9 +10,9 @@ import { UI } from './ui.js';
 import { api } from './create.js';
 
 const $ = s => document.querySelector(s);
-window.__aibsErrors = [];
-window.addEventListener('error', e => window.__aibsErrors.push(String(e.message)));
-window.addEventListener('unhandledrejection', e => window.__aibsErrors.push(String(e.reason && e.reason.message || e.reason)));
+window.__mbsErrors = [];
+window.addEventListener('error', e => window.__mbsErrors.push(String(e.message)));
+window.addEventListener('unhandledrejection', e => window.__mbsErrors.push(String(e.reason && e.reason.message || e.reason)));
 
 function loading(text, frac) {
   $('#loadingText').textContent = text;
@@ -54,7 +54,7 @@ class App {
     this.editor = new Editor({ view: this.view, world: this.world, states: this.states, reg: this.reg, mesher: this.mesher });
     this.icons = new Icons(this.mesher, this.states, this.reg, atlas.texture);
     this.version = info ? info.version : '';
-    $('#sbAssets').textContent = `Minecraft ${bundle.version} · ${this.reg.list.length} blocks · AIBuild Studio ${this.version}`;
+    $('#sbAssets').textContent = `Minecraft ${bundle.version} · ${this.reg.list.length} blocks · MineBuild Studio ${this.version}`;
 
     // keep meshes current every frame (cheap when nothing changed)
     this.view.onFrame = () => {
@@ -83,7 +83,7 @@ class App {
     this.scheduleAutosave();
   }
 
-  setTitle() { document.title = `${this.name}${this.unsaved() ? ' •' : ''} · AIBuild Studio`; }
+  setTitle() { document.title = `${this.name}${this.unsaved() ? ' •' : ''} · MineBuild Studio`; }
 
   unsaved() { return this.world.count > 0 && this.world.revision !== this.savedRevision; }
 
@@ -187,31 +187,31 @@ class App {
   }
 
   selfTest() {
-    if (!this.ready) return { ready: false, errors: window.__aibsErrors };
+    if (!this.ready) return { ready: false, errors: window.__mbsErrors };
     const gl = this.view.renderer.getContext();
     return {
       ready: true,
-      ok: !!gl && window.__aibsErrors.length === 0 && this.reg.list.length > 500,
+      ok: !!gl && window.__mbsErrors.length === 0 && this.reg.list.length > 500,
       webgl2: typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext,
       blocks: this.reg.list.length, minecraft: this.reg.version, cells: this.world.count,
-      tiles: document.querySelectorAll('.blk').length, errors: window.__aibsErrors,
+      tiles: document.querySelectorAll('.blk').length, errors: window.__mbsErrors,
     };
   }
 }
 
 const app = new App();
-window.__aibs = {
+window.__mbs = {
   app,
   selfTest: () => app.selfTest(),
   flushAndNotify: () => app.flushAndNotify(),
 };
 app.start().catch(e => {
   console.error(e);
-  window.__aibsErrors.push(String(e.message || e));
+  window.__mbsErrors.push(String(e.message || e));
   loading(e.message || String(e), 1);
   $('#loadingBar').style.background = '#ff5d5d';
   $('#loadingActions').hidden = false;
-  window.__aibs.selfTest = () => ({ ready: true, ok: false, error: String(e.message || e) });
+  window.__mbs.selfTest = () => ({ ready: true, ok: false, error: String(e.message || e) });
   document.addEventListener('click', ev => {
     const b = ev.target.closest('[data-act]');
     if (!b) return;

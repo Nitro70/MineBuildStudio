@@ -5,9 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
     <Deterministic>true</Deterministic>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Nitro70</Authors>
-    <Product>AIBuild Studio</Product>
+    <Product>MineBuild Studio</Product>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <DebugType>none</DebugType>

@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
-namespace AIBuildStudio;
+namespace MineBuildStudio;
 
 /// <summary>Local HTTP server for the app's own window: the editor page and a small JSON API.</summary>
 public static class UiServer
@@ -18,6 +18,15 @@ public static class UiServer
     public sealed record SaveReq(string Name, JsonNode Data, string? Picture, bool Overwrite);
     public sealed record NameReq(string Name);
     public sealed record SettingsReq(string? McpUrl, string? McpToken, string? JarPath, bool? ClearJar);
+    public sealed record ExportReq(string Format, string? Name, string? Author, int[] Size, int[] Offset, string[] Palette, int[] Cells, int[]? Preview);
+
+    /// <summary>
+    /// Asks where to save an export with the window's Save As dialog: (folder, file name, filter) to the
+    /// chosen path, or null when cancelled. Not set when there is no window (headless testing): exports
+    /// then go straight into the library's Exports folder.
+    /// </summary>
+    public static Func<string, string, string, Task<string?>>? AskSavePath { get; set; }
+    static string? _lastExport;
 
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     static readonly SemaphoreSlim AutosaveGate = new(1, 1);
@@ -155,6 +164,45 @@ public static class UiServer
             return Results.Json(new { ok = true }, Json);
         });
 
+        // ---------------------------------------------------------------- schematic export
+        app.MapPost("/api/export", async (HttpContext ctx) =>
+        {
+            var r = await JsonSerializer.DeserializeAsync<ExportReq>(ctx.Request.Body, Json) ?? throw new JsonException("expected a JSON object");
+            var format = Schematics.Get(r.Format);
+            int dataVersion = s.Assets.DataVersion()
+                ?? throw new InvalidOperationException("The Minecraft jar does not say which data version it is, so the file cannot be marked with it.");
+            var name = string.IsNullOrWhiteSpace(r.Name) ? "Untitled" : r.Name.Trim();
+            var bytes = Schematics.Write(format.Id, new Schematics.Blocks(name, r.Author ?? "", r.Size, r.Offset, r.Palette, r.Cells, r.Preview, dataVersion));
+            var fileName = ExportFileName(name, format);
+            string path;
+            if (AskSavePath is { } ask)
+            {
+                var chosen = await ask(ExportFolder(s, format.Id), fileName, format.Filter);
+                if (chosen == null) return Results.Json(new { cancelled = true }, Json);
+                path = chosen;
+            }
+            else
+            {
+                var dir = Path.Combine(AppPaths.LibraryDir, "Exports");
+                Directory.CreateDirectory(dir);
+                path = Path.Combine(dir, fileName);
+            }
+            var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+            await File.WriteAllBytesAsync(tmp, bytes);
+            File.Move(tmp, path, true);
+            _lastExport = path;
+            s.Settings.ExportFolders[format.Id] = Path.GetDirectoryName(path)!;
+            try { s.Settings.Save(); } catch (IOException) { } // the file is written; only the remembered folder is lost
+            return Results.Json(new { saved = true, path, bytes = bytes.Length, dataVersion }, Json);
+        });
+
+        app.MapPost("/api/export/reveal", () =>
+        {
+            if (_lastExport == null || !File.Exists(_lastExport)) throw new FileNotFoundException("The exported file is not there any more.");
+            using var p = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_lastExport}\"") { UseShellExecute = true });
+            return Results.Json(new { ok = true }, Json);
+        });
+
         // ---------------------------------------------------------------- autosave of the open structure
         app.MapGet("/api/autosave", () =>
             File.Exists(AppPaths.AutosaveFile) ? Results.Text(File.ReadAllText(AppPaths.AutosaveFile), "application/json") : Results.NoContent());
@@ -206,5 +254,52 @@ public static class UiServer
 
         await app.StartAsync();
         return app;
+    }
+
+    /// <summary>
+    /// The structure's name as a file name. A structure file's name is also its id in
+    /// /place template, which only takes lower case letters, digits and _ . -
+    /// </summary>
+    static string ExportFileName(string name, Schematics.Format format)
+    {
+        var clean = Library.CleanName(name);
+        if (format.Id == "nbt")
+        {
+            clean = System.Text.RegularExpressions.Regex.Replace(clean.ToLowerInvariant(), "[^a-z0-9_.-]+", "_").Trim('_', '.');
+            if (clean.Length == 0) clean = "structure";
+        }
+        return clean + format.Ext;
+    }
+
+    /// <summary>
+    /// Where the Save As dialog opens: the last folder used for this format, else the folder the mod
+    /// that loads it reads from (WorldEdit's schematics, Litematica's schematics) when it exists, else
+    /// the library's Exports folder.
+    /// </summary>
+    static string ExportFolder(AppState s, string format)
+    {
+        if (s.Settings.ExportFolders.TryGetValue(format, out var last) && Directory.Exists(last)) return last;
+        foreach (var game in MinecraftFolders(s.Assets.JarPath))
+        {
+            var dir = format switch
+            {
+                "schem" => Path.Combine(game, "config", "worldedit", "schematics"),
+                "litematic" => Path.Combine(game, "schematics"),
+                _ => null,
+            };
+            if (dir != null && Directory.Exists(dir)) return dir;
+        }
+        var exports = Path.Combine(AppPaths.LibraryDir, "Exports");
+        Directory.CreateDirectory(exports);
+        return exports;
+    }
+
+    /// <summary>The game folder of the jar in use (GAME\versions\V\V.jar), then the official launcher's.</summary>
+    static IEnumerable<string> MinecraftFolders(string? jar)
+    {
+        if (jar != null && Directory.GetParent(jar)?.Parent is { } versions
+            && versions.Name.Equals("versions", StringComparison.OrdinalIgnoreCase) && versions.Parent != null)
+            yield return versions.Parent.FullName;
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft");
     }
 }

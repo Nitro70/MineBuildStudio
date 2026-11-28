@@ -148,13 +148,14 @@ export class World {
     }
     const b = this.bounds();
     const size = b ? [b.max[0] - b.min[0] + 1, b.max[1] - b.min[1] + 1, b.max[2] - b.min[2] + 1] : [0, 0, 0];
-    return { format: 'aibuild-studio', version: 1, name, info: { blocks: this.cells.size, size }, marker, palette, cells };
+    return { format: 'minebuild-studio', version: 1, name, info: { blocks: this.cells.size, size }, marker, palette, cells };
   }
 
   /** Replace everything with a saved structure. Returns blocks that this game version does not know. */
   load(states, data) {
-    if (!data || data.format !== 'aibuild-studio' || !Array.isArray(data.cells) || !Array.isArray(data.palette))
-      throw new Error('That file is not an AIBuild Studio structure.');
+    // 'aibuild-studio' is what the app wrote before it was renamed to MineBuild Studio (0.1.0)
+    if (!data || (data.format !== 'minebuild-studio' && data.format !== 'aibuild-studio') || !Array.isArray(data.cells) || !Array.isArray(data.palette))
+      throw new Error('That file is not a MineBuild Studio structure.');
     const known = data.palette.map(p => states.parse(p));
     const unknown = [...new Set(data.palette.filter((p, i) => !known[i]))];
     const map = known.map((sid, i) => sid || states.foreign(data.palette[i]));

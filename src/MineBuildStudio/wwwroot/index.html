@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIBuild Studio</title>
+<title>MineBuild Studio</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
@@ -11,11 +11,12 @@
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="brand"><img src="icon.png" alt=""><span>AIBuild <b>Studio</b></span></div>
+    <div class="brand"><img src="icon.png" alt=""><span>MineBuild <b>Studio</b></span></div>
     <div class="group">
       <button class="tb" data-act="new" title="New structure (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><span>New</span></button>
       <button class="tb" data-act="open" title="Open a saved structure (Ctrl+O)"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Open</span></button>
       <button class="tb" data-act="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h12l2 2v16H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></svg><span>Save</span></button>
+      <button class="tb" data-act="export" title="Export a schematic: WorldEdit .schem, Litematica .litematic or structure .nbt (Ctrl+E)"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v4h16v-4"/></svg><span>Export</span></button>
     </div>
     <div class="group">
       <button class="tb icon" data-act="undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/></svg></button>
@@ -80,7 +81,7 @@
 <div class="loading" id="loading">
   <div class="loading-card">
     <img src="icon.png" alt="">
-    <h1>AIBuild <b>Studio</b></h1>
+    <h1>MineBuild <b>Studio</b></h1>
     <p id="loadingText">Starting…</p>
     <div class="bar"><i id="loadingBar"></i></div>
     <div class="loading-actions" id="loadingActions" hidden>

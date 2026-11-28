@@ -2,7 +2,7 @@
 
     python tools/scan_release.py [--exe PATH] [extra needle ...]
 
-Scans bin/release/AIBuildStudio.exe (or --exe) and every file inside its single-file bundle (unpacked here,
+Scans bin/release/MineBuildStudio.exe (or --exe) and every file inside its single-file bundle (unpacked here,
 because the bundle is compressed and a plain byte search would see nothing inside it). Each
 needle is searched as ASCII, UTF-8 and UTF-16, ignoring case. Adapted from the scanner in
 Trailwright.
@@ -21,7 +21,7 @@ import zipfile
 import zlib
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(REPO, "bin", "release", "AIBuildStudio.exe")
+EXE = os.path.join(REPO, "bin", "release", "MineBuildStudio.exe")
 B = chr(92)
 # The marker the .NET host writes into a single-file app, 8 bytes after the bundle header's offset
 # (HostWriter.bundleSignature in dotnet/runtime).
@@ -127,7 +127,7 @@ def main():
     first = min((exe.find(body[:64]) for _, body in bundle if len(body) > 64 and exe.find(body[:64]) > 0), default=len(exe))
     files.append(("exe host", exe[:first], False))
     for path, body in bundle:
-        files.append(("bundle/" + path, body, path.startswith("AIBuildStudio.")))
+        files.append(("bundle/" + path, body, path.startswith("MineBuildStudio.")))
     bad = third_party = 0
     for label, data, ours in files:
         low = data.lower()

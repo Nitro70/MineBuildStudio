@@ -1,12 +1,12 @@
 # Third-party notices
 
-AIBuild Studio includes the following software. Its licence text is also shipped inside the app
+MineBuild Studio includes the following software. Its licence text is also shipped inside the app
 (`wwwroot/vendor/three-LICENSE.txt`).
 
 ## three.js r170
 
 https://github.com/mrdoob/three.js, MIT License, Copyright (c) 2010-2024 three.js authors.
-Used for the 3D view. `src/AIBuildStudio/wwwroot/vendor/three.module.min.js` is the unmodified
+Used for the 3D view. `src/MineBuildStudio/wwwroot/vendor/three.module.min.js` is the unmodified
 build from the r170 release.
 
 ## Microsoft Edge WebView2 SDK and .NET

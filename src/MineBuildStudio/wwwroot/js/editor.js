@@ -1,6 +1,7 @@
 // Tools and input: placing, filling by dragging, erasing, painting, selecting, copying and pasting,
 // the keyboard cursor, the hotbar and the "you stand here" marker.
 import { HORIZONTAL, OPPOSITE, DIR_VEC } from './registry.js';
+import { key } from './world.js';
 
 const MAX_FILL = 2_000_000;
 const ORIENT_PROPS = new Set(['facing', 'axis', 'half', 'rotation', 'face', 'hanging', 'part', 'shape', 'orientation', 'hinge']);
@@ -25,6 +26,10 @@ export class Editor {
     this.hover = null;
     this.cursor = null;
     this.cursorAnchor = null;
+    this.selAnchor = null;   // the block the last Select click started from; Shift + click selects from here
+    this.shiftHeld = false;
+    this.ctrlHeld = false;
+    this.rangeLabel = false;
     this.spaceDown = false;
     this.clipY = null;
     this.listeners = new Map();
@@ -227,11 +232,14 @@ export class Editor {
     if (this.pasting) { this.applyPaste(this.pasteOrigin(hit)); this.press = null; return; }
     if (this.tool === 'pick' || e.altKey) { if (!hit.ground) this.pickAt(hit.cell); this.press = null; return; }
     if (this.tool !== 'select' && this.tool !== 'build' && hit.ground) { this.press = null; return; }
-    this.startDrag(hit);
+    if (this.tool === 'select' && e.shiftKey && this.rangeAnchor()) { this.selectRange(hit, e.ctrlKey || e.metaKey); this.press = null; return; }
+    this.startDrag(hit, e.ctrlKey || e.metaKey);
   }
 
   pointerMove(e) {
     this.lastPointer = e;
+    this.shiftHeld = e.shiftKey;
+    this.ctrlHeld = e.ctrlKey || e.metaKey;
     const p = this.press;
     if (p) {
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -274,7 +282,8 @@ export class Editor {
 
   // ------------------------------------------------------------------------------------ drag to fill
 
-  startDrag(hit) {
+  /** addTo: Ctrl was held, so a selection box is added to the selection instead of replacing it. */
+  startDrag(hit, addTo = false) {
     const n = hit.normal;
     const axis = n[0] ? 0 : n[1] ? 1 : 2;
     const sign = n[axis];
@@ -282,7 +291,7 @@ export class Editor {
     const outward = kind === 'build' || hit.ground;
     const base = outward ? add(hit.cell, n) : hit.cell.slice();
     this.drag = {
-      kind, hit, axis, base, cur: base.slice(), depth: 1,
+      kind, hit, axis, base, cur: base.slice(), depth: 1, addTo,
       planeValue: hit.cell[axis] + (sign > 0 ? 1 : 0),
       extrude: outward ? sign : -sign,
       sid: kind === 'build' ? this.stateFor(hit) : 0,
@@ -324,7 +333,7 @@ export class Editor {
     this.view.showBox(this.view.dragBox, min, max, colors[this.drag.kind]);
     this.view.showBox(this.view.hoverBox, null);
     const size = [max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1];
-    const verb = { build: 'Fill', erase: 'Erase', paint: 'Paint', select: 'Select' }[this.drag.kind];
+    const verb = this.drag.kind === 'select' && this.drag.addTo && this.selection ? 'Add' : { build: 'Fill', erase: 'Erase', paint: 'Paint', select: 'Select' }[this.drag.kind];
     this.emit('dragLabel', { at: [(min[0] + max[0] + 1) / 2, max[1] + 1, (min[2] + max[2] + 1) / 2],
       text: `${verb}  ${size[0]} × ${size[1]} × ${size[2]}  =  ${(size[0] * size[1] * size[2]).toLocaleString()}` });
     if (this.drag.kind === 'build' && this.drag.sid && Editor.volume(min, max) <= 4096) {
@@ -357,7 +366,8 @@ export class Editor {
       if (!this.current) { this.toast('Pick a block on the left first.'); return; }
       if (single) this.paintOne(d.base); else this.paintBox(box.min, box.max);
     } else if (d.kind === 'select') {
-      this.setSelection(box.min, box.max);
+      this.setSelection(box.min, box.max, d.addTo);
+      this.selAnchor = d.base.slice();
     }
   }
 
@@ -376,7 +386,13 @@ export class Editor {
     const hit = this.hover;
     const v = this.view;
     if (this.drag) return;
+    let range = false;
     this.emit('cursorInfo', hit);
+    try { this.showHoverFor(hit, v, () => { range = true; }); }
+    finally { if (!range && this.rangeLabel) { this.rangeLabel = false; this.emit('dragLabel', null); } }
+  }
+
+  showHoverFor(hit, v, markRange) {
     if (!hit) { v.showBox(v.hoverBox, null); if (!this.cursor) this.setGhostCells(null); return; }
     const place = add(hit.cell, hit.normal);
     if (this.markerMode) {
@@ -409,10 +425,21 @@ export class Editor {
         if (hit.ground) v.showBox(v.hoverBox, null); else v.showBox(v.hoverBox, hit.cell, hit.cell, 0xffb547);
         this.setGhostCells(null);
         break;
-      case 'select':
-        v.showBox(v.hoverBox, hit.ground ? place : hit.cell, hit.ground ? place : hit.cell, 0x46e3d1);
+      case 'select': {
+        const c = this.selectCell(hit);
+        const a = this.shiftHeld ? this.rangeAnchor() : null;
+        if (a) {
+          const { min, max } = Editor.span(a, c);
+          v.showBox(v.hoverBox, min, max, 0x46e3d1);
+          const size = [max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1];
+          this.emit('dragLabel', { at: [(min[0] + max[0] + 1) / 2, max[1] + 1, (min[2] + max[2] + 1) / 2],
+            text: `${this.ctrlHeld ? 'Add' : 'Select'}  ${size[0]} × ${size[1]} × ${size[2]}  =  ${Editor.volume(min, max).toLocaleString()}` });
+          this.rangeLabel = true;
+          markRange();
+        } else v.showBox(v.hoverBox, c, c, 0x46e3d1);
         this.setGhostCells(null);
         break;
+      }
       default:
         if (hit.ground) v.showBox(v.hoverBox, null); else v.showBox(v.hoverBox, hit.cell, hit.cell, 0xffd24a);
         this.setGhostCells(null);
@@ -450,10 +477,58 @@ export class Editor {
   }
 
   // ------------------------------------------------------------------------------------ selection
+  // A selection is one or more boxes (Ctrl adds another one); min and max are the box around all of them.
 
-  setSelection(min, max) {
-    this.selection = min ? { min: min.slice(), max: max.slice() } : null;
-    this.view.showBox(this.view.selBox, this.selection?.min, this.selection?.max);
+  static boxesOf(boxes) {
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const b of boxes) for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], b.min[i]); max[i] = Math.max(max[i], b.max[i]); }
+    return { boxes, min, max };
+  }
+
+  /** Select a box. With `addTo`, keep what is already selected and add the box to it. */
+  setSelection(min, max, addTo = false) {
+    if (!min) this.selection = null;
+    else {
+      const box = { min: min.slice(), max: max.slice() };
+      this.selection = Editor.boxesOf(addTo && this.selection ? [...this.selection.boxes, box] : [box]);
+    }
+    this.showSelection();
+  }
+
+  /** The block a Select click or drag starts from: the block itself, or the cell above the ground. */
+  selectCell(hit) { return hit.ground ? add(hit.cell, hit.normal) : hit.cell.slice(); }
+
+  static span(a, b) {
+    return { min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])], max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])] };
+  }
+
+  /** Where Shift + click selects from, like a file list: the last block clicked, while it is still selected. */
+  rangeAnchor() {
+    const a = this.selAnchor;
+    return a && this.inSelection(a[0], a[1], a[2]) ? a : null;
+  }
+
+  /** Shift + click: select everything between the anchor and this block. With Ctrl, add it instead. */
+  selectRange(hit, addTo) {
+    const { min, max } = Editor.span(this.selAnchor, this.selectCell(hit));
+    this.setSelection(min, max, addTo);
+  }
+
+  /** Modifier keys pressed or let go without the mouse moving: redraw the Shift range preview. */
+  modifiers(e) {
+    const shift = e.shiftKey, ctrl = e.ctrlKey || e.metaKey;
+    if (shift === this.shiftHeld && ctrl === this.ctrlHeld) return;
+    this.shiftHeld = shift; this.ctrlHeld = ctrl;
+    if (this.tool === 'select' && !this.drag) this.refreshHover();
+  }
+
+  setSelectionBoxes(boxes) {
+    this.selection = boxes.length ? Editor.boxesOf(boxes) : null;
+    this.showSelection();
+  }
+
+  showSelection() {
+    this.view.showBoxes(this.view.selBoxes, this.selection ? this.selection.boxes : []);
     this.emit('selection');
   }
 
@@ -464,28 +539,64 @@ export class Editor {
     if (this.tool !== 'select') this.setTool('select');
   }
 
-  selectionCells() { return this.selection ? this.cellsIn(this.selection.min, this.selection.max) : []; }
+  inSelection(x, y, z) {
+    const s = this.selection;
+    return !!s && s.boxes.some(b => x >= b.min[0] && x <= b.max[0] && y >= b.min[1] && y <= b.max[1] && z >= b.min[2] && z <= b.max[2]);
+  }
+
+  /** Filled cells in the selection, each once even where boxes overlap. */
+  selectionCells() {
+    const s = this.selection;
+    if (!s) return [];
+    if (s.boxes.length === 1) return this.cellsIn(s.min, s.max);
+    const seen = new Set(), out = [];
+    for (const b of s.boxes) for (const c of this.cellsIn(b.min, b.max)) {
+      const k = key(c[0], c[1], c[2]);
+      if (!seen.has(k)) { seen.add(k); out.push(c); }
+    }
+    return out;
+  }
+
+  /** Cells the selection covers, filled or not (overlaps counted once when that is cheap to work out). */
+  selectionVolume() {
+    const s = this.selection;
+    if (!s) return 0;
+    if (s.boxes.length === 1) return Editor.volume(s.min, s.max);
+    if (Editor.volume(s.min, s.max) <= 2_000_000) {
+      let n = 0;
+      this.forBox(s.min, s.max, (x, y, z) => { if (this.inSelection(x, y, z)) n++; });
+      return n;
+    }
+    return s.boxes.reduce((t, b) => t + Editor.volume(b.min, b.max), 0);
+  }
+
+  selectionState() {
+    return this.states.orient(this.current.id, { normal: [0, 1, 0], look: this.view.lookDir(), turns: this.turns, flip: this.flip, pinned: this.current.pinned });
+  }
 
   fillSelection() {
     const s = this.selection;
     if (!s || !this.current) return;
-    const sid = this.states.orient(this.current.id, { normal: [0, 1, 0], look: this.view.lookDir(), turns: this.turns, flip: this.flip, pinned: this.current.pinned });
-    const n = this.fillBox(s.min, s.max, sid, false, 'Fill');
+    const sid = this.selectionState();
+    let n = 0;
+    this.world.edit('Fill', () => { for (const b of s.boxes) n += this.fillBox(b.min, b.max, sid, false, 'Fill'); });
     this.toast(`Filled ${n.toLocaleString()} blocks`);
   }
 
+  /** Each box becomes a hollow box (walls, floor and roof) or just four walls. */
   shellSelection(walls) {
     const s = this.selection;
     if (!s || !this.current) return;
-    const sid = this.states.orient(this.current.id, { normal: [0, 1, 0], look: this.view.lookDir(), turns: this.turns, flip: this.flip, pinned: this.current.pinned });
-    const { min, max } = s;
+    const sid = this.selectionState();
     let n = 0;
-    this.world.edit(walls ? 'Walls' : 'Hollow', () => this.forBox(min, max, (x, y, z) => {
-      const edgeX = x === min[0] || x === max[0], edgeZ = z === min[2] || z === max[2], edgeY = y === min[1] || y === max[1];
-      const on = walls ? (edgeX || edgeZ) : (edgeX || edgeZ || edgeY);
-      if (on) { if (this.world.get(x, y, z) !== sid) { this.world.set(x, y, z, sid); n++; } }
-      else if (!walls && this.world.get(x, y, z)) this.world.set(x, y, z, 0);
-    }));
+    this.world.edit(walls ? 'Walls' : 'Hollow', () => {
+      for (const { min, max } of s.boxes) this.forBox(min, max, (x, y, z) => {
+        const edgeX = x === min[0] || x === max[0], edgeZ = z === min[2] || z === max[2], edgeY = y === min[1] || y === max[1];
+        const on = walls ? (edgeX || edgeZ) : (edgeX || edgeZ || edgeY);
+        if (on) { if (this.world.get(x, y, z) !== sid) { this.world.set(x, y, z, sid); n++; } }
+        else if (!walls && this.world.get(x, y, z)) this.world.set(x, y, z, 0);
+      });
+    });
     this.toast(`${walls ? 'Walls' : 'Hollow box'}: ${n.toLocaleString()} blocks`);
   }
 
@@ -531,7 +642,8 @@ export class Editor {
       for (const [x, y, z] of cells) this.world.set(x, y, z, 0);
       for (const [x, y, z, sid] of cells) this.world.set(x + v[0], y + v[1], z + v[2], sid);
     });
-    this.setSelection(add(s.min, v), add(s.max, v));
+    if (this.selAnchor) this.selAnchor = add(this.selAnchor, v);
+    this.setSelectionBoxes(s.boxes.map(b => ({ min: add(b.min, v), max: add(b.max, v) })));
   }
 
   /** Turn the selection's contents a quarter turn clockwise (seen from above) about its centre. */
@@ -540,30 +652,42 @@ export class Editor {
     if (!s) return;
     const cells = this.selectionCells();
     const sx = s.max[0] - s.min[0] + 1, sz = s.max[2] - s.min[2] + 1;
-    const cx = s.min[0] + Math.floor((sx - sz) / 2), cz = s.min[2] + Math.floor((sz - sx) / 2);
-    const min = [cx, s.min[1], cz], max = [cx + sz - 1, s.max[1], cz + sx - 1];
+    const ox = s.min[0] + Math.floor((sx - sz) / 2), oz = s.min[2] + Math.floor((sz - sx) / 2);
+    const turn = (x, z) => [ox + (sz - 1 - (z - s.min[2])), oz + (x - s.min[0])];
     this.world.edit('Turn', () => {
       for (const [x, y, z] of cells) this.world.set(x, y, z, 0);
       for (const [x, y, z, sid] of cells) {
-        const lx = x - s.min[0], lz = z - s.min[2];
-        this.world.set(min[0] + (sz - 1 - lz), y, min[2] + lx, this.states.rotate(sid, 1));
+        const [nx, nz] = turn(x, z);
+        this.world.set(nx, y, nz, this.states.rotate(sid, 1));
       }
     });
-    this.setSelection(min, max);
+    if (this.selAnchor) { const [ax, az] = turn(this.selAnchor[0], this.selAnchor[2]); this.selAnchor = [ax, this.selAnchor[1], az]; }
+    this.setSelectionBoxes(s.boxes.map(b => {
+      const a = turn(b.min[0], b.min[2]), c = turn(b.max[0], b.max[2]);
+      return { min: [Math.min(a[0], c[0]), b.min[1], Math.min(a[1], c[1])], max: [Math.max(a[0], c[0]), b.max[1], Math.max(a[1], c[1])] };
+    }));
   }
 
   mirrorSelection(axis) {
     const s = this.selection;
     if (!s) return;
     const cells = this.selectionCells();
+    const i = axis === 'x' ? 0 : axis === 'z' ? 2 : 1;
+    const flip = v => s.min[i] + s.max[i] - v;
     this.world.edit('Mirror', () => {
       for (const [x, y, z] of cells) this.world.set(x, y, z, 0);
       for (const [x, y, z, sid] of cells) {
-        if (axis === 'x') this.world.set(s.min[0] + s.max[0] - x, y, z, this.states.mirror(sid, 'x'));
-        else if (axis === 'z') this.world.set(x, y, s.min[2] + s.max[2] - z, this.states.mirror(sid, 'z'));
-        else this.world.set(x, s.min[1] + s.max[1] - y, z, this.states.flipY(sid));
+        if (axis === 'x') this.world.set(flip(x), y, z, this.states.mirror(sid, 'x'));
+        else if (axis === 'z') this.world.set(x, y, flip(z), this.states.mirror(sid, 'z'));
+        else this.world.set(x, flip(y), z, this.states.flipY(sid));
       }
     });
+    if (this.selAnchor) { this.selAnchor = this.selAnchor.slice(); this.selAnchor[i] = flip(this.selAnchor[i]); }
+    this.setSelectionBoxes(s.boxes.map(b => {
+      const min = b.min.slice(), max = b.max.slice();
+      min[i] = flip(b.max[i]); max[i] = flip(b.min[i]);
+      return { min, max };
+    }));
   }
 
   // ------------------------------------------------------------------------------------ paste
@@ -690,6 +814,7 @@ export class Editor {
   keyDown(e) {
     const k = e.key;
     const ctrl = e.ctrlKey || e.metaKey;
+    if (k === 'Shift' || k === 'Control' || k === 'Meta') this.modifiers(e);
     if (ctrl) {
       const lower = k.toLowerCase();
       if (lower === 'z' && !e.shiftKey) { this.undo(); return true; }
@@ -755,6 +880,7 @@ export class Editor {
 
   keyUp(e) {
     const lower = e.key.toLowerCase();
+    if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Meta') this.modifiers(e);
     if (e.key === ' ') this.spaceDown = false;
     if (e.key === 'Shift') { this.cursorAnchor = null; this.view.keys.delete('shift'); }
     if ('wasdqe'.includes(lower) && lower.length === 1) this.view.keys.delete(lower);

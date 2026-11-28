@@ -1,4 +1,4 @@
-"""Writes a small cottage as an AIBuild Studio autosave, for screenshots and trying the app out.
+"""Writes a small cottage as an MineBuild Studio autosave, for screenshots and trying the app out.
 
     python tools/demo_structure.py <data dir>      (then run the app with --data <data dir>)
 """
@@ -98,12 +98,12 @@ for (x, y, z), b in sorted(cells.items()):
     flat += [x, y, z, index[b]]
 xs, ys, zs = zip(*cells)
 data = {
-    "format": "aibuild-studio", "version": 1, "name": "Cottage",
+    "format": "minebuild-studio", "version": 1, "name": "Cottage",
     "info": {"blocks": len(cells), "size": [max(xs) - min(xs) + 1, max(ys) - min(ys) + 1, max(zs) - min(zs) + 1]},
     "marker": [0, 0, 0], "palette": palette, "cells": flat, "session": {"savedName": None, "saved": True},
 }
 out = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(out, exist_ok=True)
-with open(os.path.join(out, "autosave.aibs.json"), "w", encoding="utf-8") as f:
+with open(os.path.join(out, "autosave.mbs.json"), "w", encoding="utf-8") as f:
     json.dump(data, f)
-print(f"{len(cells)} blocks, {len(palette)} block states -> {os.path.join(out, 'autosave.aibs.json')}")
+print(f"{len(cells)} blocks, {len(palette)} block states -> {os.path.join(out, 'autosave.mbs.json')}")

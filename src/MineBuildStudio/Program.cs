@@ -4,18 +4,19 @@ using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-namespace AIBuildStudio;
+namespace MineBuildStudio;
 
 static class Program
 {
     /// <summary>
-    /// AIBuildStudio.exe                the app window
-    /// AIBuildStudio.exe --headless     no window, just the page server (for testing in a browser); --ui-port N
-    /// AIBuildStudio.exe --selftest     opens the real window off-screen, checks the page loaded, writes selftest.txt
-    /// AIBuildStudio.exe --screenshot F  the same, then saves a 1600x940 picture of the window to F (for the README)
+    /// MineBuildStudio.exe                the app window
+    /// MineBuildStudio.exe --headless     no window, just the page server (for testing in a browser); --ui-port N
+    /// MineBuildStudio.exe --selftest     opens the real window off-screen, checks the page loaded, writes selftest.txt
+    /// MineBuildStudio.exe --screenshot F  the same, then saves a 1600x940 picture of the window to F (for the README)
     /// --data DIR    keep settings, autosave, library and caches in DIR instead of AppData and Documents
     /// --www DIR     serve the page from DIR (development)
     /// --mcp URL     use this MCP address for this run only
+    /// --old DIR     test the move from AIBuild Studio: DIR\AIBuildStudio and DIR\AIBuild Studio stand in for the old folders
     /// </summary>
     [STAThread]
     static int Main(string[] args)
@@ -28,16 +29,18 @@ static class Program
         int port = ArgInt(args, "--ui-port") ?? FreePort();
 
         // one copy per data folder: two would fight over the autosave and the block bundle
-        string lockName = @"Local\AIBuildStudio-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        string lockName = @"Local\MineBuildStudio-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(AppPaths.DataRoot.ToLowerInvariant())))[..16];
         using var single = new Mutex(true, lockName, out bool firstCopy);
         if (!firstCopy)
         {
-            if (headless || selfTest) { Console.WriteLine("Another AIBuild Studio is already using " + AppPaths.DataRoot); return 2; }
+            if (headless || selfTest) { Console.WriteLine("Another MineBuild Studio is already using " + AppPaths.DataRoot); return 2; }
             ShowOtherCopy();
             return 0;
         }
 
+        if (ArgValue(args, "--old") is { } old) AppPaths.CopyFromOldName(Path.GetFullPath(old));
+        else if (ArgValue(args, "--data") == null) AppPaths.CopyFromOldName();
         var settings = AppSettings.Load();
         settings.Transient = headless || selfTest || args.Contains("--mcp");
         if (ArgValue(args, "--mcp") is { } mcp) settings.McpUrl = mcp;
@@ -49,7 +52,7 @@ static class Program
 
         if (headless)
         {
-            Console.WriteLine($"AIBuild Studio {AppState.Version} on {url}  data: {AppPaths.DataRoot}");
+            Console.WriteLine($"MineBuild Studio {AppState.Version} on {url}  data: {AppPaths.DataRoot}");
             var done = new ManualResetEventSlim();
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; done.Set(); };
             done.Wait();
@@ -87,7 +90,7 @@ static class Program
                 return;
             }
         }
-        MessageBox.Show("AIBuild Studio is already open.", "AIBuild Studio", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show("MineBuild Studio is already open.", "MineBuild Studio", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     static string? ArgValue(string[] a, string name) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -121,7 +124,7 @@ sealed class MainForm : Form
         _state = state;
         _selfTest = selfTest;
         _screenshot = screenshot;
-        Text = "AIBuild Studio";
+        Text = "MineBuild Studio";
         MinimumSize = new Size(960, 600);
         Width = 1600;
         Height = 960;
@@ -146,6 +149,26 @@ sealed class MainForm : Form
             if (state.Settings.WindowMaximized) WindowState = FormWindowState.Maximized;
         }
 
+        // exports ask where to save with the normal Save As dialog (never in the self-test)
+        if (!selfTest) UiServer.AskSavePath = (folder, file, filter) =>
+        {
+            var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            BeginInvoke(() =>
+            {
+                try
+                {
+                    using var d = new SaveFileDialog
+                    {
+                        Title = "Export schematic", InitialDirectory = folder, FileName = file, Filter = filter,
+                        DefaultExt = Path.GetExtension(file).TrimStart('.'), AddExtension = true, OverwritePrompt = true,
+                    };
+                    done.SetResult(d.ShowDialog(this) == DialogResult.OK ? d.FileName : null);
+                }
+                catch (Exception ex) { done.SetException(ex); }
+            });
+            return done.Task;
+        };
+
         _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
         Controls.Add(_web);
         Load += async (_, _) =>
@@ -166,7 +189,7 @@ sealed class MainForm : Form
             catch (Exception ex)
             {
                 if (selfTest) { SelfTestResult = "FAIL " + ex.Message; Close(); return; }
-                MessageBox.Show(this, "AIBuild Studio needs the Microsoft Edge WebView2 Runtime.\n\n" + ex.Message, "AIBuild Studio",
+                MessageBox.Show(this, "MineBuild Studio needs the Microsoft Edge WebView2 Runtime.\n\n" + ex.Message, "MineBuild Studio",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
@@ -183,14 +206,14 @@ sealed class MainForm : Form
             for (int i = 0; i < 240; i++)
             {
                 await Task.Delay(250);
-                var js = await _web.CoreWebView2.ExecuteScriptAsync("window.__aibs && window.__aibs.selfTest ? JSON.stringify(window.__aibs.selfTest()) : 'null'");
+                var js = await _web.CoreWebView2.ExecuteScriptAsync("window.__mbs && window.__mbs.selfTest ? JSON.stringify(window.__mbs.selfTest()) : 'null'");
                 var text = System.Text.Json.JsonSerializer.Deserialize<string>(js) ?? "null";
                 if (text == "null" || text.Contains("\"ready\":false")) continue;
                 result = (text.Contains("\"ok\":true") ? "PASS " : "FAIL ") + text;
                 if (_screenshot != null && result.StartsWith("PASS"))
                 {
                     // let the block pictures and meshes finish, then take the picture
-                    await _web.CoreWebView2.ExecuteScriptAsync("window.__aibs.app.editor.frameAll()");
+                    await _web.CoreWebView2.ExecuteScriptAsync("window.__mbs.app.editor.frameAll()");
                     await Task.Delay(4000);
                     Directory.CreateDirectory(Path.GetDirectoryName(_screenshot)!);
                     await using var fs = File.Create(_screenshot);
@@ -229,7 +252,7 @@ sealed class MainForm : Form
         try
         {
             var started = await _web.CoreWebView2.ExecuteScriptAsync(
-                "(window.__aibs && window.__aibs.app && window.__aibs.app.ready) ? (window.__aibs.flushAndNotify(), true) : false");
+                "(window.__mbs && window.__mbs.app && window.__mbs.app.ready) ? (window.__mbs.flushAndNotify(), true) : false");
             if (started == "true") await Task.WhenAny(flushed.Task, Task.Delay(5000));
         }
         catch (Exception) { }

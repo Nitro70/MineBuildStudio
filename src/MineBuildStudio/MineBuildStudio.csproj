@@ -3,8 +3,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
-    <RootNamespace>AIBuildStudio</RootNamespace>
-    <AssemblyName>AIBuildStudio</AssemblyName>
+    <RootNamespace>MineBuildStudio</RootNamespace>
+    <AssemblyName>MineBuildStudio</AssemblyName>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
