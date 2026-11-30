@@ -2,6 +2,9 @@
 // and mirroring them, and the looks the game works out by itself (fence joins, stair corners).
 import { DIR_VEC, HORIZONTAL, OPPOSITE, vecToDir } from './registry.js';
 
+// Blocks Minecraft renamed: chain in 1.21.9, grass in 1.20.3, grass_path in 1.17, sign in 1.14.
+const RENAMED = { chain: 'iron_chain', grass: 'short_grass', grass_path: 'dirt_path', sign: 'oak_sign', wall_sign: 'oak_wall_sign' };
+
 export class States {
   constructor(registry) {
     this.reg = registry;
@@ -52,13 +55,19 @@ export class States {
     return sid;
   }
 
-  /** "minecraft:oak_stairs[facing=east]" -> state number, or null when the block is unknown here. */
+  /**
+   * "minecraft:oak_stairs[facing=east]" -> state number, or null when the block is unknown here.
+   * Blocks the game has renamed since (older schematics use the old ids) come in under their new name.
+   */
   parse(text) {
     const m = String(text).trim().match(/^(?:minecraft:)?([a-z0-9_./-]+)(?:\[(.*)\])?$/);
-    if (!m || !this.reg.blocks.has(m[1])) return null;
+    if (!m) return null;
+    let id = m[1];
+    if (!this.reg.blocks.has(id) && RENAMED[id] && this.reg.blocks.has(RENAMED[id])) id = RENAMED[id];
+    if (!this.reg.blocks.has(id)) return null;
     const props = {};
     if (m[2]) for (const part of m[2].split(',')) { const [k, v] = part.split('='); if (k && v !== undefined) props[k.trim()] = v.trim(); }
-    return this.get(m[1], props);
+    return this.get(id, props);
   }
 
   with(sid, changes) {

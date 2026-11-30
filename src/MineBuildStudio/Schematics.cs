@@ -29,7 +29,8 @@ public static class Schematics
 
     public const long MaxVolume = 50_000_000;
     const string Air = "minecraft:air";
-    static readonly Regex IdPattern = new(@"^[a-z0-9_.-]+:[a-z0-9_./-]+$");
+    static readonly Regex IdPattern = new(@"^[a-z0-9_.-]+:[a-z0-9_./-]+\z");
+    static readonly Regex PropPattern = new(@"^[a-z0-9_]+\z");
 
     public static byte[] Write(string format, Blocks b)
     {
@@ -95,7 +96,9 @@ public static class Schematics
             {
                 int eq = part.IndexOf('=');
                 if (eq <= 0 || eq == part.Length - 1) throw new ArgumentException("Not a block state: " + text);
-                props[part[..eq].Trim()] = part[(eq + 1)..].Trim();
+                string key = part[..eq].Trim(), value = part[(eq + 1)..].Trim();
+                if (!PropPattern.IsMatch(key) || !PropPattern.IsMatch(value)) throw new ArgumentException("Not a block state: " + text);
+                props[key] = value;
             }
         }
         return new State(name, props);

@@ -4,7 +4,7 @@ A 3D block editor for Minecraft structures. Build in the app the way you build i
 place, drag to fill whole floors and walls, hold a key and use the arrows to draw, copy and paste, turn
 and mirror. Then press **Create** and the structure is built in your Minecraft world where you stand,
 turned to face the way you look, or export it as a schematic for WorldEdit, Litematica or a structure
-block.
+block. Schematics from those tools open in the app too.
 
 Up to 0.1.0 it was called AIBuild Studio.
 
@@ -17,9 +17,10 @@ starts. Nothing from Minecraft is shipped with the app.
 
 ![MineBuild Studio with a small cottage](docs/screenshot.png)
 
-**Status (0.2.0):** tested against a stand-in for AIBuild's MCP port (`tools/fake_mcp.py`) and with the
-real window in an off-screen self-test, but not yet used with a running game. The exported schematics were
-checked by decoding them again, not yet by loading them in WorldEdit, Litematica or the game. Reports
+**Status (0.3.0):** tested against a stand-in for AIBuild's MCP port (`tools/fake_mcp.py`) and with the
+real window in an off-screen self-test; the tests have not run against a real game. The exported schematics were
+checked by decoding them again, not yet by loading them in WorldEdit, Litematica or the game. Opening was
+tested with real WorldEdit files and with the app's own exports. Reports
 welcome.
 
 ## Download
@@ -60,6 +61,7 @@ first time because the exe is not signed.
 | `Ctrl+S` `Ctrl+O` `Ctrl+N` | save, open, new |
 | `Ctrl+Enter` | Create in game |
 | `Ctrl+E` | export a schematic (the selection, if there is one) |
+| `Ctrl+Shift+O`, or drop a file on the window | open a `.schem`, `.litematic` or `.nbt` |
 | `H` | all controls |
 
 Blocks face the way you would expect when placed: stairs climb away from the camera, furnaces and chests
@@ -94,6 +96,25 @@ on, the figure's arrow becomes the way you are looking in the game.
 The Save As dialog starts in WorldEdit's or Litematica's own schematics folder when your game has one.
 Fences, panes, walls, redstone and stair corners are saved already joined, the way they look in the app.
 Files are marked with the data version of the Minecraft jar the app reads.
+
+## Open a schematic
+
+**Open a file** (in the Open window, `Ctrl+Shift+O`, or drop the file on the app) reads:
+
+- `.schem` from WorldEdit, FastAsyncWorldEdit or Axiom (Sponge versions 1, 2 and 3). It is placed where
+  WorldEdit would paste it from you.
+- `.litematic` from Litematica, every region of it.
+- `.nbt` structure files.
+- A MineBuild Studio structure (`.mbs.json`) from anywhere.
+
+Files without a position of their own (`.litematic`, `.nbt`) go just in front of the blue figure. If a
+structure is already open, you choose between opening the file on its own and pasting it in.
+
+Only the blocks come in: what is inside them (chest items, sign text) and entities are left out, and the
+app says how many. Blocks Minecraft has renamed since the file was made (`chain`, `grass`, `grass_path`,
+`sign`) come in under their new names; blocks this version does not have at all are kept as
+placeholders. Old MCEdit `.schematic` files from before 1.13 store blocks as numbers and cannot be opened;
+load one with WorldEdit and `//schem save` it to get a `.schem`.
 
 ## Files
 

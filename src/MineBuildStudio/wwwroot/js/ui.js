@@ -4,6 +4,7 @@ import { CATEGORIES } from './registry.js';
 import { api, parseStatus, planBuild, turnsFor } from './create.js';
 import { SHAPES, shapeCells } from './shapes.js';
 import { FORMATS, collect, previewPixels } from './export.js';
+import { checkStructure } from './world.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,6 +45,7 @@ export class UI {
     this.buildBlocks();
     this.bindTopbar();
     this.bindKeys();
+    this.bindFiles();
     this.restoreHotbar();
     this.renderHotbar();
     this.renderState();
@@ -84,6 +86,7 @@ export class UI {
     switch (name) {
       case 'new': return this.newStructure();
       case 'open': return this.openDialog();
+      case 'openFile': return this.pickFile();
       case 'save': return this.save(false);
       case 'saveAs': return this.save(true);
       case 'export': return this.exportDialog('all');
@@ -123,7 +126,7 @@ export class UI {
       if (typing(e)) { if (e.key === 'Escape') e.target.blur(); return; }
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(e.shiftKey); return; }
-      if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); this.openDialog(); return; }
+      if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); if (e.shiftKey) this.pickFile(); else this.openDialog(); return; }
       if (ctrl && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newStructure(); return; }
       if (ctrl && e.key.toLowerCase() === 'e') { e.preventDefault(); this.exportDialog(this.editor.selection ? 'selection' : 'all'); return; }
       if (ctrl && e.key === 'Enter') { e.preventDefault(); this.create(); return; }
@@ -771,9 +774,10 @@ export class UI {
         <div class="acts"><button class="btn" data-open="${esc(it.name)}">Open</button><button class="btn danger" data-del="${esc(it.name)}">Delete</button></div></div>`;
     const m = this.modal(`<header>Open a structure<span class="spacer"></span>
         <input class="input" id="libSearch" placeholder="Search" style="width:200px;height:28px" spellcheck="false">
-        <button class="btn" data-reveal style="height:28px">Show folder</button><button class="x" data-close>✕</button></header>
+        <button class="btn" data-reveal style="height:28px">Show folder</button>
+        <button class="btn primary" data-act="openFile" style="height:28px" title="A .schem, .litematic or .nbt file, or a structure from elsewhere (Ctrl+Shift+O)">Open a file…</button><button class="x" data-close>✕</button></header>
       <div class="body">${items.length ? `<div class="gallery" id="gal">${items.map(card).join('')}</div>` :
-        `<p style="color:var(--dim);margin:0">Nothing saved yet. Structures are saved in <b>${esc(data.dir)}</b>.</p>`}</div>`, { wide: true });
+        `<p style="color:var(--dim);margin:0">Nothing saved yet. Structures are saved in <b>${esc(data.dir)}</b>.<br>Open a file opens a schematic (.schem, .litematic, .nbt); you can also drop one on the window.</p>`}</div>`, { wide: true });
     m.onclick = async e => {
       const del = e.target.closest('[data-del]');
       if (del) {
@@ -844,6 +848,117 @@ export class UI {
         this.pollGame();
       } catch (e) { this.toast(e.message, 'bad'); }
     };
+  }
+
+  // ------------------------------------------------------------------------------------ opening files
+
+  pickFile() {
+    const input = $('#filePicker');
+    input.value = '';
+    input.click();
+  }
+
+  /** The file picker, and dropping a file anywhere on the window (instead of the browser opening it). */
+  bindFiles() {
+    $('#filePicker').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) this.openFile(f); });
+    const overlay = $('#dropOverlay');
+    const hasFiles = e => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    let depth = 0;
+    document.addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); depth++; overlay.classList.add('on'); });
+    document.addEventListener('dragleave', e => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) overlay.classList.remove('on'); });
+    document.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    document.addEventListener('drop', e => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      overlay.classList.remove('on');
+      const f = e.dataTransfer.files[0];
+      if (f) this.openFile(f);
+    });
+  }
+
+  /** Read a file into a structure: schematics through the app, MineBuild structures (.json) here. */
+  async readFile(file) {
+    if (/\.json$/i.test(file.name)) {
+      let data;
+      try { data = JSON.parse(await file.text()); } catch { throw new Error(`${file.name} is not a MineBuild Studio structure.`); }
+      checkStructure(data);
+      return { structure: data, info: null };
+    }
+    if (file.size > 256 * 1024 * 1024) throw new Error(`${file.name} is bigger than 256 MB, more than the app opens.`);
+    const res = await fetch('/api/import?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    let data = null;
+    try { data = await res.json(); } catch { /* reported below */ }
+    if (!res.ok || !data || !data.structure) throw new Error((data && data.error) || `Could not open ${file.name} (${res.status}).`);
+    return data;
+  }
+
+  /** Ask what to do with a file when something is already being built: open it instead, or paste it in. */
+  chooseOpenOrPaste(name, blocks) {
+    return new Promise(resolve => {
+      const m = this.modal(`<header>Open ${esc(name)}<span class="spacer"></span><button class="x" data-close>✕</button></header>
+        <div class="body"><p style="margin:0 0 12px;color:var(--dim)">${blocks.toLocaleString()} blocks. What should happen to the structure you have open?</p>
+          <div class="choice">
+            <button data-choice="open"><b>Open it on its own</b>Replaces the structure you have open (it stays in the library if you saved it).</button>
+            <button data-choice="paste"><b>Paste it into this structure</b>Click in the view to place it, as many times as you like.</button>
+          </div></div>
+        <footer><button class="btn" data-close>Cancel</button></footer>`);
+      this.modalResolve = resolve;
+      m.onclick = e => {
+        const c = e.target.closest('[data-choice]');
+        if (!c) return;
+        this.modalResolve = null;
+        this.closeModal();
+        resolve(c.dataset.choice);
+      };
+    });
+  }
+
+  async openFile(file) {
+    const app = this.app;
+    if ($('#modalHost').classList.contains('open')) this.closeModal();
+    let data;
+    try { data = await this.readFile(file); } catch (e) { this.toast(e.message, 'bad'); return; }
+    const { structure, info } = data;
+    const blocks = info ? info.blocks : Math.floor(structure.cells.length / 4);
+    let mode = 'open';
+    if (app.world.count) {
+      mode = await this.chooseOpenOrPaste(file.name, blocks);
+      if (!mode) return;
+      if (mode === 'open' && app.unsaved() && !(await this.confirm('Open it?', 'The structure you have open has changes that are not saved to the library. Open the file anyway?', 'Open', true))) return;
+    }
+    let unknown;
+    try {
+      if (mode === 'open') unknown = app.openStructure(structure, null);
+      else unknown = this.pasteStructure(structure);
+    } catch (e) { this.toast(e.message, 'bad'); return; }
+    const notes = [];
+    if (info && info.blockEntities) notes.push(`What was inside ${info.blockEntities.toLocaleString()} blocks (chest items, sign text and the like) was left out.`);
+    if (info && info.entities) notes.push(`${info.entities.toLocaleString()} entities (mobs, item frames, armor stands) were left out.`);
+    if (unknown.length) notes.push(`Kept as placeholders, not in Minecraft ${app.reg.version}: ${unknown.slice(0, 6).map(u => u.replace(/^minecraft:/, '').replace(/\[.*$/, '')).join(', ')}${unknown.length > 6 ? '…' : ''}.`);
+    const what = info ? ` (${info.format})` : '';
+    const where = mode === 'paste' ? 'Click in the view to place it.' : info && !info.placedByFile ? 'It stands just in front of the blue figure.' : '';
+    this.toast(`${mode === 'paste' ? 'Ready to paste' : 'Opened'} ${file.name}${what}: ${blocks.toLocaleString()} blocks. ${where}`.trim(), 'good');
+    if (notes.length) this.toast(notes.join('\n'), unknown.length ? 'bad' : '');
+  }
+
+  /** Put a structure on the clipboard and start pasting it. Returns the blocks this version does not know. */
+  pasteStructure(structure) {
+    const ed = this.editor, states = this.app.states;
+    const unknown = new Set();
+    const sids = structure.palette.map(p => {
+      const sid = states.parse(p);
+      if (sid) return sid;
+      unknown.add(p);
+      return states.foreign(p);
+    });
+    const c = structure.cells;
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 3 < c.length; i += 4) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], c[i + k]); max[k] = Math.max(max[k], c[i + k]); }
+    const cells = [];
+    for (let i = 0; i + 3 < c.length; i += 4) cells.push([c[i] - min[0], c[i + 1] - min[1], c[i + 2] - min[2], sids[c[i + 3]]]);
+    ed.startPaste({ cells, size: [max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1], rev: Date.now() });
+    return [...unknown];
   }
 
   /** Save the structure or the selection as a WorldEdit, Litematica or structure-block file. */
@@ -953,6 +1068,7 @@ export class UI {
         ${row('<kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd>', 'Cut layers away / back / off')}${row('<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd>', 'Undo / redo')}
         ${row('<kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>O</kbd> / <kbd>N</kbd>', 'Save, open, new')}${row('<kbd>Ctrl</kbd>+<kbd>Enter</kbd>', 'Create in game')}
         ${row('<kbd>Ctrl</kbd>+<kbd>E</kbd>', 'Export a schematic (the selection, if there is one)')}
+        ${row('<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> / drop a file', 'Open a .schem, .litematic or .nbt (or paste it in)')}
       </div>
       <p style="color:var(--faint);font-size:12px;margin:16px 0 0">Create sends the structure through the AIBuild mod's MCP port. The blue figure is where you stand in the game; with "Turn it to face my direction" on, its arrow becomes the way you look.</p></div>`, { wide: true });
   }

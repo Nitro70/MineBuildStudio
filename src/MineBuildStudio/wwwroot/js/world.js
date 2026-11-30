@@ -11,6 +11,19 @@ export function unkey(k) {
 }
 export const LIMIT = 65000;
 
+const BLOCK_TEXT = /^[a-z0-9_.-]+(?::[a-z0-9_./-]+)?(?:\[[a-z0-9_=, ]*\])?$/;
+
+/** Throws unless the cells are whole numbers inside the editor's space and the palette is block text. */
+export function checkStructure(data) {
+  if (!data || !Array.isArray(data.cells) || !Array.isArray(data.palette)) throw new Error('That file is not a MineBuild Studio structure.');
+  for (const p of data.palette) if (typeof p !== 'string' || !BLOCK_TEXT.test(p.trim())) throw new Error('That structure is damaged (its palette holds something that is not a block).');
+  const c = data.cells, n = data.palette.length;
+  for (let i = 0; i + 3 < c.length; i += 4) {
+    for (let k = 0; k < 3; k++) if (!Number.isInteger(c[i + k]) || Math.abs(c[i + k]) > LIMIT) throw new Error('That structure is damaged or reaches outside the space the editor covers.');
+    if (!Number.isInteger(c[i + 3]) || c[i + 3] < 0 || c[i + 3] >= n) throw new Error('That structure is damaged (a block points past its palette).');
+  }
+}
+
 export class World {
   constructor() {
     this.cells = new Map();
@@ -156,6 +169,7 @@ export class World {
     // 'aibuild-studio' is what the app wrote before it was renamed to MineBuild Studio (0.1.0)
     if (!data || (data.format !== 'minebuild-studio' && data.format !== 'aibuild-studio') || !Array.isArray(data.cells) || !Array.isArray(data.palette))
       throw new Error('That file is not a MineBuild Studio structure.');
+    checkStructure(data);
     const known = data.palette.map(p => states.parse(p));
     const unknown = [...new Set(data.palette.filter((p, i) => !known[i]))];
     const map = known.map((sid, i) => sid || states.foreign(data.palette[i]));

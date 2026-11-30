@@ -196,6 +196,40 @@ public static class UiServer
             return Results.Json(new { saved = true, path, bytes = bytes.Length, dataVersion }, Json);
         });
 
+        // ---------------------------------------------------------------- opening a schematic
+        // The page sends the file's bytes (from the file picker or a drop); the answer is the blocks as a
+        // structure the editor loads like its own, with the player at 0,0,0.
+        app.MapPost("/api/import", async (HttpContext ctx, string? name) =>
+        {
+            const int maxFile = 256 << 20;
+            using var ms = new MemoryStream();
+            await ctx.Request.Body.CopyToAsync(ms, ctx.RequestAborted);
+            if (ms.Length == 0) throw new ArgumentException("The file is empty.");
+            if (ms.Length > maxFile) throw new ArgumentException("That file is bigger than 256 MB, more than the app opens.");
+            var r = SchematicReader.Read(ms.ToArray(), name ?? "");
+            if (r.Cells.Count == 0) throw new InvalidDataException("That schematic has no blocks in it, only air.");
+            // where the box goes: where the file says from the player, else just in front (north) of the player
+            bool byFile = r.Offset is { } off && off.All(v => Math.Abs((long)v) <= 20_000);
+            int[] at = byFile ? r.Offset! : [-(r.Size[0] / 2), 0, -r.Size[2]];
+            var cells = new int[r.Cells.Count];
+            for (int i = 0; i < cells.Length; i += 4)
+            {
+                cells[i] = r.Cells[i] + at[0];
+                cells[i + 1] = r.Cells[i + 1] + at[1];
+                cells[i + 2] = r.Cells[i + 2] + at[2];
+                cells[i + 3] = r.Cells[i + 3];
+            }
+            return Results.Json(new
+            {
+                structure = new { format = "minebuild-studio", version = 1, name = r.Name, marker = new[] { 0, 0, 0 }, palette = r.Palette, cells },
+                info = new
+                {
+                    format = r.Format, blocks = cells.Length / 4, size = r.Size, placedByFile = byFile,
+                    blockEntities = r.BlockEntities, entities = r.Entities, dataVersion = r.DataVersion, gameDataVersion = s.Assets.DataVersion(),
+                },
+            }, Json);
+        });
+
         app.MapPost("/api/export/reveal", () =>
         {
             if (_lastExport == null || !File.Exists(_lastExport)) throw new FileNotFoundException("The exported file is not there any more.");

@@ -14,7 +14,7 @@
     <div class="brand"><img src="icon.png" alt=""><span>MineBuild <b>Studio</b></span></div>
     <div class="group">
       <button class="tb" data-act="new" title="New structure (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><span>New</span></button>
-      <button class="tb" data-act="open" title="Open a saved structure (Ctrl+O)"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Open</span></button>
+      <button class="tb" data-act="open" title="Open a saved structure (Ctrl+O) or a schematic file (Ctrl+Shift+O)"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Open</span></button>
       <button class="tb" data-act="save" title="Save (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h12l2 2v16H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></svg><span>Save</span></button>
       <button class="tb" data-act="export" title="Export a schematic: WorldEdit .schem, Litematica .litematic or structure .nbt (Ctrl+E)"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v4h16v-4"/></svg><span>Export</span></button>
     </div>
@@ -92,6 +92,9 @@
 </div>
 
 <div class="modal-host" id="modalHost"></div>
+<div class="drop-overlay" id="dropOverlay"><div><svg viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v6h16v-6"/></svg>
+  <b>Drop to open</b><span>.schem, .litematic, .nbt or a MineBuild structure</span></div></div>
+<input type="file" id="filePicker" accept=".schem,.schematic,.litematic,.nbt,.json" hidden>
 <div class="toasts" id="toasts"></div>
 
 <script type="module" src="js/main.js"></script>

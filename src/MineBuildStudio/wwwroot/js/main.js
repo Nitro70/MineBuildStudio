@@ -171,19 +171,27 @@ class App {
   async openFromLibrary(name) {
     const res = await fetch('/api/library/file?name=' + encodeURIComponent(name));
     if (!res.ok) throw new Error('Could not open ' + name);
-    const data = await res.json();
+    const unknown = this.openStructure(await res.json(), name);
+    if (unknown.length) this.ui.toast(`Kept blocks this Minecraft version does not have as placeholders: ${unknown.slice(0, 6).join(', ')}`, 'bad');
+  }
+
+  /**
+   * Replace the open structure. `savedName` is its name in the library, or null for a file opened from
+   * elsewhere (it then counts as not saved). Returns the blocks this Minecraft version does not know.
+   */
+  openStructure(data, savedName = null) {
     const unknown = this.world.load(this.states, data);
     this.editor.setSelection(null);
     this.editor.setClip(null);
     this.editor.setMarker(Array.isArray(data.marker) ? data.marker : [0, 0, 0]);
-    this.name = data.name || name;
-    this.savedName = name;
-    this.savedRevision = this.world.revision;
+    this.name = data.name || savedName || 'Untitled';
+    this.savedName = savedName;
+    this.savedRevision = savedName ? this.world.revision : -1;
     this.editor.frameAll();
     this.ui.renderInspector();
     this.setTitle();
     this.flush();
-    if (unknown.length) this.ui.toast(`Skipped blocks this Minecraft version does not have: ${unknown.slice(0, 6).join(', ')}`, 'bad');
+    return unknown;
   }
 
   selfTest() {
